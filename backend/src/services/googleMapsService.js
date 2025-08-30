@@ -439,6 +439,149 @@ class GoogleMapsService {
     }
     return points;
   }
+
+  // Get safe, balanced, and fast routes for frontend
+  async getSafeRoutes(origin, destination) {
+    try {
+      const originStr = `${origin.latitude},${origin.longitude}`;
+      
+      const response = await axios.get(`${this.baseUrl}/directions/json`, {
+        params: {
+          origin: originStr,
+          destination: destination,
+          alternatives: true,
+          key: this.apiKey,
+          mode: 'driving',
+          departure_time: 'now',
+          traffic_model: 'best_guess'
+        }
+      });
+
+      if (response.data.status !== 'OK' || !response.data.routes) {
+        return [];
+      }
+
+      // Map Google routes into frontend format with safety scoring
+      const routes = await Promise.all(
+        response.data.routes.map(async (route, index) => {
+          const path = route.overview_polyline ? 
+            this.decodePolyline(route.overview_polyline.points).map(point => ({
+              latitude: point.lat,
+              longitude: point.lng
+            })) : 
+            route.legs[0].steps.map(step => ({
+              latitude: step.start_location.lat,
+              longitude: step.start_location.lng
+            }));
+
+          const safetyScore = await this.calculateSafetyScore(path);
+          const durationValue = route.legs[0].duration.value; // in seconds
+
+          return {
+            id: index + 1,
+            name: this.getRouteName(index, safetyScore, durationValue),
+            duration: route.legs[0].duration.text,
+            distance: route.legs[0].distance.text,
+            safetyScore: safetyScore,
+            color: this.getRouteColor(index, safetyScore),
+            path: path,
+            durationValue: durationValue
+          };
+        })
+      );
+
+      // Sort and categorize routes
+      const sortedBySafety = [...routes].sort((a, b) => b.safetyScore - a.safetyScore);
+      const sortedByTime = [...routes].sort((a, b) => a.durationValue - b.durationValue);
+      
+      // Assign final names and colors
+      const finalRoutes = routes.map((route, index) => {
+        let name, color;
+        
+        if (route.id === sortedBySafety[0].id) {
+          name = 'Safest';
+          color = 'green';
+        } else if (route.id === sortedByTime[0].id) {
+          name = 'Fastest';
+          color = '#0a7ea4';
+        } else {
+          name = 'Balanced';
+          color = 'purple';
+        }
+        
+        return { ...route, name, color };
+      });
+
+      return finalRoutes;
+
+    } catch (error) {
+      logger.error('Failed to get safe routes:', error);
+      throw new Error('Failed to fetch safe routes');
+    }
+  }
+
+  // Calculate safety score based on crime data and lighting
+  async calculateSafetyScore(path) {
+    try {
+      const CrimeData = require('../models/CrimeData');
+      
+      if (!path || path.length === 0) return 5; // Default neutral score
+      
+      let totalRisk = 0;
+      let pointsAnalyzed = 0;
+      
+      // Sample points along the route (every 5th point to avoid too many queries)
+      const samplePoints = path.filter((_, index) => index % 5 === 0);
+      
+      for (const point of samplePoints) {
+        // Find crime data within 0.01 degree radius (roughly 1km)
+        const nearbyData = await CrimeData.find({
+          latitude: { 
+            $gte: point.latitude - 0.01, 
+            $lte: point.latitude + 0.01 
+          },
+          longitude: { 
+            $gte: point.longitude - 0.01, 
+            $lte: point.longitude + 0.01 
+          }
+        }).limit(10);
+        
+        if (nearbyData.length > 0) {
+          const avgRisk = nearbyData.reduce((sum, data) => sum + (data.riskScore || 50), 0) / nearbyData.length;
+          totalRisk += avgRisk;
+          pointsAnalyzed++;
+        }
+      }
+      
+      if (pointsAnalyzed === 0) return 7; // Default good score if no data
+      
+      const avgRisk = totalRisk / pointsAnalyzed;
+      // Convert risk (0-100) to safety score (1-10, higher is safer)
+      return Math.max(1, Math.min(10, Math.round(10 - (avgRisk / 10))));
+      
+    } catch (error) {
+      logger.error('Safety score calculation failed:', error);
+      return 5; // Default neutral score
+    }
+  }
+
+  // Get route name based on safety and duration
+  getRouteName(index, safetyScore, durationValue) {
+    if (index === 0) {
+      return safetyScore >= 8 ? 'Safest' : 'Fastest';
+    } else if (index === 1) {
+      return safetyScore >= 6 ? 'Balanced' : 'Alternative';
+    } else {
+      return 'Alternative';
+    }
+  }
+
+  // Get route color based on safety
+  getRouteColor(index, safetyScore) {
+    if (safetyScore >= 8) return 'green';   // Safe
+    if (safetyScore >= 6) return 'purple';  // Balanced
+    return '#0a7ea4';                       // Default/Fast
+  }
 }
 
 module.exports = GoogleMapsService;

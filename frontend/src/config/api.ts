@@ -1,6 +1,6 @@
 // API Configuration
 export const API_CONFIG = {
-  BASE_URL: __DEV__ ? 'http://10.20.2.203:3000' : 'https://your-production-url.com',
+  BASE_URL: __DEV__ ? 'http://10.20.2.120:3000' : 'https://your-production-url.com',
   API_VERSION: 'v1',
   TIMEOUT: 10000,
 };
@@ -27,6 +27,8 @@ export const API_ENDPOINTS = {
     ANALYZE: `/api/${API_CONFIG.API_VERSION}/routes/analyze`,
     SAFE: `/api/${API_CONFIG.API_VERSION}/routes/safe`,
     HISTORY: `/api/${API_CONFIG.API_VERSION}/routes/history`,
+    START: `/api/${API_CONFIG.API_VERSION}/routes/start`,
+    STOP: `/api/${API_CONFIG.API_VERSION}/routes/stop`,
   },
   
   // Emergency endpoints

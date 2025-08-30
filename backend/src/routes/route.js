@@ -608,4 +608,42 @@ async function notifyGuardians(route, eventType) {
   // Implementation depends on notification service (SMS, push notifications, etc.)
 }
 
+// @desc    Get safe, balanced, and fast routes
+// @route   POST /api/v1/routes/safe
+// @access  Private
+router.post('/safe', protect, [
+  body('origin.latitude').isFloat({ min: -90, max: 90 }).withMessage('Invalid origin latitude'),
+  body('origin.longitude').isFloat({ min: -180, max: 180 }).withMessage('Invalid origin longitude'),
+  body('destination').isString().withMessage('Destination address is required')
+], asyncHandler(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      success: false,
+      errors: errors.array()
+    });
+  }
+
+  const { origin, destination } = req.body;
+
+  try {
+    logger.info(`Getting safe routes for user ${req.user.id} from ${origin.latitude},${origin.longitude} to ${destination}`);
+
+    // Get multiple route alternatives from Google Maps
+    const routes = await googleMapsService.getSafeRoutes(origin, destination);
+
+    res.status(200).json({
+      success: true,
+      routes
+    });
+
+  } catch (error) {
+    logger.error('Safe routes error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch safe routes'
+    });
+  }
+}));
+
 module.exports = router;
